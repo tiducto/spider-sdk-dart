@@ -2396,6 +2396,62 @@ void main() {
       expect(bare.vehicle, isNull);
     });
 
+    test(
+        'a trip update maps its progress, a fraction left out as null, and none as null',
+        () async {
+      final body = jsonEncode({
+        'serviceDate': '2026-07-15',
+        'tripUpdates': [
+          {
+            'tripId': '1:T1',
+            'stopTimeUpdates': [],
+            'progress': {
+              'stopSequence': 5,
+              'departed': true,
+              'fraction': 0.4,
+              'timestamp': 1790056790,
+            },
+          },
+          {
+            'tripId': '1:T2',
+            'stopTimeUpdates': [],
+            'progress': {
+              'stopSequence': 1,
+              'departed': false,
+              'timestamp': 1790056800,
+            },
+          },
+          {'tripId': '1:T3', 'stopTimeUpdates': []},
+        ],
+        'missing': [],
+      });
+      final (client, _) = makeClient((_) => resp(body));
+      final updates = (await client.realtime.tripUpdates(
+              '2026-07-15', ['1:T1', '1:T2', '1:T3']) as Success<TripUpdates>)
+          .value
+          .tripUpdates;
+
+      final moving = updates[0].progress!;
+      expect(moving.stopSequence, 5);
+      expect(moving.departed, true);
+      expect(moving.fraction, 0.4);
+      expect(moving.timestampEpochMs, 1790056790000);
+      expect(updates[0].toJson()['progress'], {
+        'stopSequence': 5,
+        'departed': true,
+        'fraction': 0.4,
+        'timestampEpochMs': 1790056790000,
+      });
+
+      final atStop = updates[1].progress!;
+      expect(atStop.stopSequence, 1);
+      expect(atStop.departed, false);
+      expect(atStop.fraction, isNull);
+      expect(atStop.timestampEpochMs, 1790056800000);
+
+      expect(updates[2].progress, isNull);
+    });
+
     test('a trip update maps a present, partial and absent vehicle', () async {
       final body = jsonEncode({
         'serviceDate': '2026-07-15',

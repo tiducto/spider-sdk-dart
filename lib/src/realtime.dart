@@ -305,6 +305,10 @@ class TripUpdate {
 
   /// The vehicle the update names for this run, with its features; null when the feed names none.
   final TripVehicle? vehicle;
+
+  /// Where the run's vehicle is along the trip, as Spider measures it from the vehicle's positions on the trip's
+  /// path; null while Spider doesn't track the run.
+  final TripProgress? progress;
   const TripUpdate(
       {required this.tripId,
       this.startTime,
@@ -313,7 +317,8 @@ class TripUpdate {
       this.scheduleRelationship,
       this.stopTimeUpdates = const [],
       this.modifications = const [],
-      this.vehicle});
+      this.vehicle,
+      this.progress});
   Map<String, dynamic> toJson() => {
         'tripId': tripId,
         'startTime': startTime,
@@ -323,6 +328,37 @@ class TripUpdate {
         'stopTimeUpdates': stopTimeUpdates.map((s) => s.toJson()).toList(),
         'modifications': modifications.map((m) => m.toJson()).toList(),
         'vehicle': vehicle?.toJson(),
+        'progress': progress?.toJson(),
+      };
+}
+
+/// A trip run's progress along its stops, measured by Spider from its vehicle's positions. The stops before
+/// [stopSequence] have been left, and so has that stop when [departed] is true: their stop-time updates carry the
+/// times measured there, or `NO_DATA` when none was, never a prediction. The stops after it are ahead.
+class TripProgress {
+  /// GTFS `stop_sequence` of the stop the vehicle is at, or last left: the routing trip's `stopPosition`.
+  final int stopSequence;
+
+  /// False while the vehicle is at that stop, true once it has left it for the next.
+  final bool departed;
+
+  /// How far the vehicle is from that stop to the next along the trip's path, 0 to 1; 0 while not [departed].
+  /// Null when the path doesn't place both stops.
+  final double? fraction;
+
+  /// When the vehicle position the progress is measured from was taken, epoch milliseconds.
+  final int timestampEpochMs;
+  const TripProgress({
+    required this.stopSequence,
+    required this.departed,
+    this.fraction,
+    required this.timestampEpochMs,
+  });
+  Map<String, dynamic> toJson() => {
+        'stopSequence': stopSequence,
+        'departed': departed,
+        'fraction': fraction,
+        'timestampEpochMs': timestampEpochMs,
       };
 }
 
@@ -684,7 +720,17 @@ TripUpdate _mapTripUpdate(Map<String, dynamic> u) => TripUpdate(
           .map((m) => _mapModification(m as Map<String, dynamic>))
           .toList(),
       vehicle: _mapTripVehicle(u['vehicle']),
+      progress: _mapTripProgress(u['progress']),
     );
+
+TripProgress? _mapTripProgress(Object? p) => p is Map<String, dynamic>
+    ? TripProgress(
+        stopSequence: (p['stopSequence'] as num).toInt(),
+        departed: p['departed'] as bool,
+        fraction: (p['fraction'] as num?)?.toDouble(),
+        timestampEpochMs: (p['timestamp'] as num).toInt() * 1000,
+      )
+    : null;
 
 TripVehicle? _mapTripVehicle(Object? v) => v is Map<String, dynamic>
     ? TripVehicle(
