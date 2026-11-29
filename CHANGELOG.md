@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Targets Spider API contract `1.13`.
+
+### Added
+
+- **`TripUpdate.progress`** (`TripProgress?`): where the run's vehicle is along the trip, as Spider measures it from
+  the vehicle's positions on the trip's path, for drawing the vehicle on the trip. **`TripProgress`** carries
+  `stopSequence` (the stop the vehicle is at or last left, the routing trip's `stopPosition`), `departed` (false at
+  that stop, true once it has left it), `fraction` (0 to 1 of the way to the next stop, 0 while not departed, null
+  when the path doesn't place both stops) and `timestampEpochMs` (the vehicle position it is measured from). The
+  stops it has left carry the times measured there, or `NO_DATA`, never a prediction. Null while Spider doesn't
+  track the run.
+
 ## 1.12.0
 
 Targets Spider API contract `1.12`.
