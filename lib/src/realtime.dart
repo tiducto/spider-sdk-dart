@@ -306,8 +306,9 @@ class TripUpdate {
   /// The vehicle the update names for this run, with its features; null when the feed names none.
   final TripVehicle? vehicle;
 
-  /// Where the run's vehicle is along the trip, as Spider measures it from the vehicle's positions on the trip's
-  /// path; null while Spider doesn't track the run.
+  /// Where the run's vehicle is along the trip, measured from its positions on the trip's path or estimated on the
+  /// run's forecast times between them. Null while the run is quiet, before its vehicle reaches its first stop, and
+  /// for a canceled run.
   final TripProgress? progress;
   const TripUpdate(
       {required this.tripId,
@@ -332,34 +333,85 @@ class TripUpdate {
       };
 }
 
-/// A trip run's progress along its stops, measured by Spider from its vehicle's positions. The stops before
-/// [stopSequence] have been left, and so has that stop when [departed] is true: their stop-time updates carry the
-/// times measured there, or `NO_DATA` when none was, never a prediction. The stops after it are ahead.
+/// Whether a [TripProgress] is measured or estimated.
+enum TripProgressType {
+  /// Spider's latest measurement of the vehicle's position, at most one cache window old, or at the trip's last
+  /// stop.
+  measured('measured'),
+
+  /// The vehicle placed at the progress's time on the run's forecast times.
+  estimated('estimated'),
+
+  /// A type this SDK doesn't know yet; new types may be added to the API.
+  unknown('unknown');
+
+  const TripProgressType(this.wire);
+  final String wire;
+
+  static TripProgressType fromWire(String value) {
+    for (final e in values) {
+      if (e != unknown && e.wire == value) return e;
+    }
+    return unknown;
+  }
+}
+
+/// Where a trip run's vehicle is along its stops. A [TripProgressType.measured] progress is Spider's latest
+/// measurement of the vehicle's position on the trip's path; a [TripProgressType.estimated] one places the vehicle on
+/// the run's forecast times, so it keeps moving between positions. An estimate starts from [lastMeasured], never goes
+/// back behind it and never passes the trip's last stop. The stops before [lastMeasured]'s stop have been left, and so
+/// has that stop when the vehicle had departed it: their stop-time updates carry the times measured there, or
+/// `NO_DATA` when none was, never a prediction. The stops after it are ahead.
 class TripProgress {
+  /// Whether the progress is measured or estimated.
+  final TripProgressType type;
+
   /// GTFS `stop_sequence` of the stop the vehicle is at, or last left: the routing trip's `stopPosition`.
   final int stopSequence;
 
   /// False while the vehicle is at that stop, true once it has left it for the next.
   final bool departed;
 
-  /// How far the vehicle is from that stop to the next along the trip's path, 0 to 1; 0 while not [departed].
-  /// Null when the path doesn't place both stops.
+  /// How far the vehicle is from that stop to the next, 0 to 1; 0 while not [departed]. Measured, by distance along
+  /// the trip's path; estimated, by the elapsed share of the hop's forecast time. Null when the path doesn't place
+  /// both stops.
   final double? fraction;
 
-  /// When the vehicle position the progress is measured from was taken, epoch milliseconds.
+  /// When the progress is for, epoch milliseconds: the measured position's time, or the time of the estimate.
   final int timestampEpochMs;
+
+  /// Spider's latest measurement of the vehicle on the run, however old; the same stop and time as this progress
+  /// when [type] is [TripProgressType.measured]. Null when Spider has never measured the run.
+  final TripMeasurement? lastMeasured;
   const TripProgress({
+    required this.type,
     required this.stopSequence,
     required this.departed,
     this.fraction,
     required this.timestampEpochMs,
+    this.lastMeasured,
   });
   Map<String, dynamic> toJson() => {
+        'type': type.wire,
         'stopSequence': stopSequence,
         'departed': departed,
         'fraction': fraction,
         'timestampEpochMs': timestampEpochMs,
+        'lastMeasured': lastMeasured?.toJson(),
       };
+}
+
+/// A vehicle position Spider measured on its run's path.
+class TripMeasurement {
+  /// GTFS `stop_sequence` of the stop the vehicle was at, or had last left.
+  final int stopSequence;
+
+  /// When the position was taken, epoch milliseconds.
+  final int timestampEpochMs;
+  const TripMeasurement(
+      {required this.stopSequence, required this.timestampEpochMs});
+  Map<String, dynamic> toJson() =>
+      {'stopSequence': stopSequence, 'timestampEpochMs': timestampEpochMs};
 }
 
 /// Live trip updates for one GTFS service date, one per trip run, and the [missing] trip ids with neither a live
@@ -725,10 +777,19 @@ TripUpdate _mapTripUpdate(Map<String, dynamic> u) => TripUpdate(
 
 TripProgress? _mapTripProgress(Object? p) => p is Map<String, dynamic>
     ? TripProgress(
+        type: TripProgressType.fromWire(p['type'] as String),
         stopSequence: (p['stopSequence'] as num).toInt(),
         departed: p['departed'] as bool,
         fraction: (p['fraction'] as num?)?.toDouble(),
         timestampEpochMs: (p['timestamp'] as num).toInt() * 1000,
+        lastMeasured: _mapTripMeasurement(p['lastMeasured']),
+      )
+    : null;
+
+TripMeasurement? _mapTripMeasurement(Object? m) => m is Map<String, dynamic>
+    ? TripMeasurement(
+        stopSequence: (m['stopSequence'] as num).toInt(),
+        timestampEpochMs: (m['timestamp'] as num).toInt() * 1000,
       )
     : null;
 

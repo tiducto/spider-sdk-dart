@@ -2397,7 +2397,7 @@ void main() {
     });
 
     test(
-        'a trip update maps its progress, a fraction left out as null, and none as null',
+        'a trip update maps a measured, an estimated and a never-measured progress, a fraction left out as null, and none as null',
         () async {
       final body = jsonEncode({
         'serviceDate': '2026-07-15',
@@ -2406,50 +2406,99 @@ void main() {
             'tripId': '1:T1',
             'stopTimeUpdates': [],
             'progress': {
+              'type': 'measured',
               'stopSequence': 5,
               'departed': true,
               'fraction': 0.4,
               'timestamp': 1790056790,
+              'lastMeasured': {'stopSequence': 5, 'timestamp': 1790056790},
             },
           },
           {
             'tripId': '1:T2',
             'stopTimeUpdates': [],
             'progress': {
+              'type': 'estimated',
+              'stopSequence': 7,
+              'departed': true,
+              'fraction': 0.25,
+              'timestamp': 1790056900,
+              'lastMeasured': {'stopSequence': 6, 'timestamp': 1790056700},
+            },
+          },
+          {
+            'tripId': '1:T3',
+            'stopTimeUpdates': [],
+            'progress': {
+              'type': 'estimated',
               'stopSequence': 1,
               'departed': false,
               'timestamp': 1790056800,
+              'lastMeasured': null,
             },
           },
-          {'tripId': '1:T3', 'stopTimeUpdates': []},
+          {
+            'tripId': '1:T4',
+            'stopTimeUpdates': [],
+            'progress': {
+              'type': 'predicted',
+              'stopSequence': 2,
+              'departed': false,
+              'timestamp': 1790056800,
+              'lastMeasured': null,
+            },
+          },
+          {'tripId': '1:T5', 'stopTimeUpdates': []},
         ],
         'missing': [],
       });
       final (client, _) = makeClient((_) => resp(body));
       final updates = (await client.realtime.tripUpdates(
-              '2026-07-15', ['1:T1', '1:T2', '1:T3']) as Success<TripUpdates>)
+                  '2026-07-15', ['1:T1', '1:T2', '1:T3', '1:T4', '1:T5'])
+              as Success<TripUpdates>)
           .value
           .tripUpdates;
 
-      final moving = updates[0].progress!;
-      expect(moving.stopSequence, 5);
-      expect(moving.departed, true);
-      expect(moving.fraction, 0.4);
-      expect(moving.timestampEpochMs, 1790056790000);
+      final measured = updates[0].progress!;
+      expect(measured.type, TripProgressType.measured);
+      expect(measured.stopSequence, 5);
+      expect(measured.departed, true);
+      expect(measured.fraction, 0.4);
+      expect(measured.timestampEpochMs, 1790056790000);
+      expect(measured.lastMeasured!.stopSequence, 5);
+      expect(measured.lastMeasured!.timestampEpochMs, 1790056790000);
       expect(updates[0].toJson()['progress'], {
+        'type': 'measured',
         'stopSequence': 5,
         'departed': true,
         'fraction': 0.4,
         'timestampEpochMs': 1790056790000,
+        'lastMeasured': {
+          'stopSequence': 5,
+          'timestampEpochMs': 1790056790000,
+        },
       });
 
-      final atStop = updates[1].progress!;
-      expect(atStop.stopSequence, 1);
-      expect(atStop.departed, false);
-      expect(atStop.fraction, isNull);
-      expect(atStop.timestampEpochMs, 1790056800000);
+      final estimated = updates[1].progress!;
+      expect(estimated.type, TripProgressType.estimated);
+      expect(estimated.stopSequence, 7);
+      expect(estimated.fraction, 0.25);
+      expect(estimated.timestampEpochMs, 1790056900000);
+      expect(estimated.lastMeasured!.stopSequence, 6);
+      expect(estimated.lastMeasured!.timestampEpochMs, 1790056700000);
 
-      expect(updates[2].progress, isNull);
+      final neverMeasured = updates[2].progress!;
+      expect(neverMeasured.type, TripProgressType.estimated);
+      expect(neverMeasured.stopSequence, 1);
+      expect(neverMeasured.departed, false);
+      expect(neverMeasured.fraction, isNull);
+      expect(neverMeasured.timestampEpochMs, 1790056800000);
+      expect(neverMeasured.lastMeasured, isNull);
+      expect(updates[2].toJson()['progress']['lastMeasured'], isNull);
+
+      expect(updates[3].progress!.type, TripProgressType.unknown);
+
+      expect(updates[4].progress, isNull);
     });
 
     test('a trip update maps a present, partial and absent vehicle', () async {
