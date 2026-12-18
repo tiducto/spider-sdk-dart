@@ -30,7 +30,7 @@ class PlanTripRequest {
   /// `pageInfo.endCursor` of a page, to fetch the page after it. Never with `before`. A `startCursor` here is a 400 `after is invalid`.
   final String? after;
 
-  /// Delay-aware planning level: each leg's arrival is planned with its `typicalArrivalDelay` at this level. Boarding keeps the scheduled departure, and a trip with live realtime uses its realtime times. Omitted or null plans on the timetable alone.
+  /// Delay-aware planning level: a trip is boarded only when the rider makes its departure at this level (`start.level`), each leg arrives at its arrival at this level (`end.level`), and a transfer holds only when the feeder's level arrival plus the walk makes the connection's level departure. `scheduledTime` and `estimated` stay the schedule and realtime. Omitted or null plans on the timetable alone.
   final Reliability? reliability;
 
   const PlanTripRequest({
@@ -120,7 +120,7 @@ class PlanStreamRequest {
   /// `pageInfo.endCursor` of a page, to fetch the page after it. Never with `before`. A `startCursor` here is a 400 `after is invalid`.
   final String? after;
 
-  /// Delay-aware planning level: each leg's arrival is planned with its `typicalArrivalDelay` at this level. Boarding keeps the scheduled departure, and a trip with live realtime uses its realtime times. Omitted or null plans on the timetable alone.
+  /// Delay-aware planning level: a trip is boarded only when the rider makes its departure at this level (`start.level`), each leg arrives at its arrival at this level (`end.level`), and a transfer holds only when the feeder's level arrival plus the walk makes the connection's level departure. `scheduledTime` and `estimated` stay the schedule and realtime. Omitted or null plans on the timetable alone.
   final Reliability? reliability;
 
   const PlanStreamRequest({
@@ -194,7 +194,7 @@ class DeparturesRequest {
   /// Unix seconds the departures start at, from 0 to 4102444799 (2099-12-31T23:59:59Z). Absent or 0 means now.
   final int? startTime;
 
-  /// The level `typicalDelay` is given at; the times do not depend on it. Omitted or null, `typicalDelay` is null. A value outside `Reliability` is a 400 `reliability is invalid`.
+  /// The level `typicalArrivalDelay`, `typicalDepartureDelay`, `levelArrival` and `levelDeparture` are given at; the scheduled and realtime times do not depend on it. Omitted or null, all four are null. A value outside `Reliability` is a 400 `reliability is invalid`.
   final Reliability? reliability;
 
   /// Modes left out of the departures: a departure whose route's `mode` is listed gives no row. They are left out before `numberOfDepartures` counts, so the response holds up to `numberOfDepartures` rows of the other modes within `timeRange`. Absent or empty leaves out nothing. A value outside `TransitMode` is a 400 `excludeModes is invalid`.
@@ -245,7 +245,7 @@ class TripRequest {
   /// The run of a frequency-based trip (`frequencies.txt`) to answer, by its start time: a GTFS time `H:MM:SS` or `HH:MM:SS` (hours up to 99), compared as a time (`8:10:00` is `08:10:00`), the same value as the GTFS-RT `start_time` and the realtime API's `startTime`. A trip without frequencies has one run, starting at its first scheduled departure. Omitted or null, the trip's first run on `serviceDate` is answered. A value no run of the trip starts at is answered as an unknown trip: `trip` is null. Any other value not of that form is a 400 `startTime is invalid`.
   final String? startTime;
 
-  /// The level `typicalDelay` is given at; the times do not depend on it. Omitted or null, `typicalDelay` is null. A value outside `Reliability` is a 400 `reliability is invalid`.
+  /// The level `typicalArrivalDelay`, `typicalDepartureDelay`, `levelArrival` and `levelDeparture` are given at; the scheduled and realtime times do not depend on it. Omitted or null, all four are null. A value outside `Reliability` is a 400 `reliability is invalid`.
   final Reliability? reliability;
 
   const TripRequest({
@@ -940,7 +940,7 @@ enum TransitMode {
   String toJson() => wire;
 }
 
-/// Delay level: `STANDARD`, `SAFE` and `VERY_SAFE` are the p50, p70 and p90 of the trip's recorded delay at a stop, on the service date's day type, from the environment's realtime history. Omitted means the timetable, on every operation.
+/// Delay level: `STANDARD`, `SAFE` and `VERY_SAFE` are the p50, p70 and p90 of the trip's recorded delay at a stop, on the service date's day type, from the environment's realtime history: how late it arrives, for an arrival, and how early it departs, for a departure. For a trip with live realtime the level is predicted from its realtime times and how much that spread has grown since the last stop the vehicle passed. With a level, a plan boards only trips whose level departure the rider makes and arrives at the level arrival, and a transfer holds only when the feeder's level arrival plus the walk makes the connection's level departure. The times shown stay scheduled and realtime. Omitted means the timetable, on every operation.
 enum Reliability {
   standard('STANDARD'),
   safe('SAFE'),
@@ -1054,6 +1054,9 @@ class Leg {
   /// Seconds of delay applied to this leg's arrival at the requested `reliability`: that level's percentile of the trip's recorded delay at the alighting stop on the service date's day type, from the environment's realtime history. Never below 0. At each level, no trip arrives at a stop, delay applied, before an earlier trip of the same pattern does. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history, and on a walk leg.
   final int? typicalArrivalDelay;
 
+  /// Seconds of departure delay at the requested `reliability`: that level's percentile of how early the trip has departed the boarding stop on the service date's day type, from the environment's realtime history, as an offset from the scheduled departure. Never above 0. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history, and on a walk leg.
+  final int? typicalDepartureDelay;
+
   /// The realtime state of the leg's trip; `SCHEDULED` on a walk leg.
   final RealtimeState realtimeState;
 
@@ -1098,6 +1101,7 @@ class Leg {
     required this.start,
     required this.end,
     required this.typicalArrivalDelay,
+    required this.typicalDepartureDelay,
     required this.realtimeState,
     required this.realTime,
     required this.serviceDate,
@@ -1120,6 +1124,7 @@ class Leg {
         start: LegTime.fromJson(json['start'] as Map<String, dynamic>),
         end: LegTime.fromJson(json['end'] as Map<String, dynamic>),
         typicalArrivalDelay: (json['typicalArrivalDelay'] as num?)?.toInt(),
+        typicalDepartureDelay: (json['typicalDepartureDelay'] as num?)?.toInt(),
         realtimeState: RealtimeState.fromWire(json['realtimeState'] as String),
         realTime: json['realTime'] as bool,
         serviceDate: json['serviceDate'] as String?,
@@ -1150,6 +1155,8 @@ class Leg {
         'end': end.toJson(),
         'typicalArrivalDelay':
             typicalArrivalDelay == null ? null : typicalArrivalDelay!,
+        'typicalDepartureDelay':
+            typicalDepartureDelay == null ? null : typicalDepartureDelay!,
         'realtimeState': realtimeState.toJson(),
         'realTime': realTime,
         'serviceDate': serviceDate == null ? null : serviceDate!,
@@ -1174,9 +1181,13 @@ class LegTime {
   /// Null without realtime.
   final RealTimeEstimate? estimated;
 
+  /// The time at the requested `reliability`, predicted as `Stoptime.levelDeparture` and `levelArrival` are. On `start`, the departure at the level: the time to be at the stop by. On `end`, the arrival at the level. Null when `reliability` is omitted, on a walk leg, and for a live trip without a level prediction at that stop.
+  final LevelEstimate? level;
+
   const LegTime({
     required this.scheduledTime,
     required this.estimated,
+    required this.level,
   });
 
   factory LegTime.fromJson(Map<String, dynamic> json) => LegTime(
@@ -1185,11 +1196,38 @@ class LegTime {
             ? null
             : RealTimeEstimate.fromJson(
                 json['estimated'] as Map<String, dynamic>),
+        level: json['level'] == null
+            ? null
+            : LevelEstimate.fromJson(json['level'] as Map<String, dynamic>),
       );
 
   Map<String, dynamic> toJson() => {
         'scheduledTime': scheduledTime,
         'estimated': estimated == null ? null : estimated!.toJson(),
+        'level': level == null ? null : level!.toJson(),
+      };
+}
+
+/// A time at a `Reliability` level.
+class LevelEstimate {
+  final String time;
+
+  /// The difference from the schedule, as an ISO-8601 duration such as `PT2M`; negative when earlier, such as `-PT1M`.
+  final String delay;
+
+  const LevelEstimate({
+    required this.time,
+    required this.delay,
+  });
+
+  factory LevelEstimate.fromJson(Map<String, dynamic> json) => LevelEstimate(
+        time: json['time'] as String,
+        delay: json['delay'] as String,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'time': time,
+        'delay': delay,
       };
 }
 
@@ -1760,8 +1798,17 @@ class StopDeparturesStoptime {
   final bool realtime;
   final RealtimeState realtimeState;
 
-  /// Seconds of delay at the requested `reliability`: that level's percentile of the trip's recorded delay at this stop on the service date's day type, from the environment's realtime history. Never below 0. At each level, no trip arrives at a stop, delay applied, before an earlier trip of the same pattern does. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history.
-  final int? typicalDelay;
+  /// Seconds of arrival delay at the requested `reliability`: that level's percentile of how late the trip has arrived at this stop on the service date's day type, from the environment's realtime history. Never below 0. At each level, no trip arrives at a stop, delay applied, before an earlier trip of the same pattern does. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history.
+  final int? typicalArrivalDelay;
+
+  /// Seconds of departure delay at the requested `reliability`: that level's percentile of how early the trip has departed this stop on the service date's day type, from the environment's realtime history, as an offset from the scheduled departure. Never above 0. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history.
+  final int? typicalDepartureDelay;
+
+  /// Seconds after `serviceDay`: the trip's predicted arrival at this stop at the requested `reliability`. Without live realtime, the scheduled arrival plus the level's percentile of how late the trip has arrived at this stop on the service date's day type, from the environment's realtime history; never earlier than the scheduled arrival. With live realtime, the realtime arrival plus the level's spread of the environment's realtime history (its travel and dwell times per stretch and stop) grown along the trip since the last stop the vehicle passed; never earlier than the realtime arrival. A stop without history adds no delay. Null when `reliability` is omitted, on a canceled trip, and for a live trip at a stop the vehicle has passed or without a level prediction.
+  final int? levelArrival;
+
+  /// Seconds after `serviceDay`: the trip's predicted departure from this stop at the requested `reliability`. Without live realtime, the scheduled departure moved earlier by the level's percentile of how early the trip has departed this stop on the service date's day type, from the environment's realtime history; never later than the scheduled departure. With live realtime, the realtime departure moved earlier by the level's early spread of the environment's realtime history (its travel and dwell times per stretch and stop) grown along the trip since the last stop the vehicle passed; never later than the realtime departure. A stop without history moves it by nothing. Null when `reliability` is omitted, on a canceled trip, and for a live trip at a stop the vehicle has passed or without a level prediction.
+  final int? levelDeparture;
 
   /// How a rider boards here. Never `NONE`: departures nobody can board are left out.
   final PickupDropoffType pickupType;
@@ -1789,7 +1836,10 @@ class StopDeparturesStoptime {
     required this.realtimeDeparture,
     required this.realtime,
     required this.realtimeState,
-    required this.typicalDelay,
+    required this.typicalArrivalDelay,
+    required this.typicalDepartureDelay,
+    required this.levelArrival,
+    required this.levelDeparture,
     required this.pickupType,
     required this.dropoffType,
     required this.headsign,
@@ -1807,7 +1857,10 @@ class StopDeparturesStoptime {
         realtimeDeparture: (json['realtimeDeparture'] as num).toInt(),
         realtime: json['realtime'] as bool,
         realtimeState: RealtimeState.fromWire(json['realtimeState'] as String),
-        typicalDelay: (json['typicalDelay'] as num?)?.toInt(),
+        typicalArrivalDelay: (json['typicalArrivalDelay'] as num?)?.toInt(),
+        typicalDepartureDelay: (json['typicalDepartureDelay'] as num?)?.toInt(),
+        levelArrival: (json['levelArrival'] as num?)?.toInt(),
+        levelDeparture: (json['levelDeparture'] as num?)?.toInt(),
         pickupType: PickupDropoffType.fromWire(json['pickupType'] as String),
         dropoffType: PickupDropoffType.fromWire(json['dropoffType'] as String),
         headsign: json['headsign'] as String?,
@@ -1826,7 +1879,12 @@ class StopDeparturesStoptime {
         'realtimeDeparture': realtimeDeparture,
         'realtime': realtime,
         'realtimeState': realtimeState.toJson(),
-        'typicalDelay': typicalDelay == null ? null : typicalDelay!,
+        'typicalArrivalDelay':
+            typicalArrivalDelay == null ? null : typicalArrivalDelay!,
+        'typicalDepartureDelay':
+            typicalDepartureDelay == null ? null : typicalDepartureDelay!,
+        'levelArrival': levelArrival == null ? null : levelArrival!,
+        'levelDeparture': levelDeparture == null ? null : levelDeparture!,
         'pickupType': pickupType.toJson(),
         'dropoffType': dropoffType.toJson(),
         'headsign': headsign == null ? null : headsign!,
@@ -2138,8 +2196,17 @@ class Stoptime {
   final bool realtime;
   final RealtimeState realtimeState;
 
-  /// Seconds of delay at the requested `reliability`: that level's percentile of the trip's recorded delay at this stop on the service date's day type, from the environment's realtime history. Never below 0. At each level, no trip arrives at a stop, delay applied, before an earlier trip of the same pattern does. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history.
-  final int? typicalDelay;
+  /// Seconds of arrival delay at the requested `reliability`: that level's percentile of how late the trip has arrived at this stop on the service date's day type, from the environment's realtime history. Never below 0. At each level, no trip arrives at a stop, delay applied, before an earlier trip of the same pattern does. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history.
+  final int? typicalArrivalDelay;
+
+  /// Seconds of departure delay at the requested `reliability`: that level's percentile of how early the trip has departed this stop on the service date's day type, from the environment's realtime history, as an offset from the scheduled departure. Never above 0. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history.
+  final int? typicalDepartureDelay;
+
+  /// Seconds after `serviceDay`: the trip's predicted arrival at this stop at the requested `reliability`. Without live realtime, the scheduled arrival plus the level's percentile of how late the trip has arrived at this stop on the service date's day type, from the environment's realtime history; never earlier than the scheduled arrival. With live realtime, the realtime arrival plus the level's spread of the environment's realtime history (its travel and dwell times per stretch and stop) grown along the trip since the last stop the vehicle passed; never earlier than the realtime arrival. A stop without history adds no delay. Null when `reliability` is omitted, on a canceled trip, and for a live trip at a stop the vehicle has passed or without a level prediction.
+  final int? levelArrival;
+
+  /// Seconds after `serviceDay`: the trip's predicted departure from this stop at the requested `reliability`. Without live realtime, the scheduled departure moved earlier by the level's percentile of how early the trip has departed this stop on the service date's day type, from the environment's realtime history; never later than the scheduled departure. With live realtime, the realtime departure moved earlier by the level's early spread of the environment's realtime history (its travel and dwell times per stretch and stop) grown along the trip since the last stop the vehicle passed; never later than the realtime departure. A stop without history moves it by nothing. Null when `reliability` is omitted, on a canceled trip, and for a live trip at a stop the vehicle has passed or without a level prediction.
+  final int? levelDeparture;
 
   /// How a rider boards here. Null when the stop is canceled: the trip is canceled or realtime skips the stop.
   final PickupDropoffType? pickupType;
@@ -2162,7 +2229,10 @@ class Stoptime {
     required this.realtimeDeparture,
     required this.realtime,
     required this.realtimeState,
-    required this.typicalDelay,
+    required this.typicalArrivalDelay,
+    required this.typicalDepartureDelay,
+    required this.levelArrival,
+    required this.levelDeparture,
     required this.pickupType,
     required this.dropoffType,
     required this.stopPosition,
@@ -2178,7 +2248,10 @@ class Stoptime {
         realtimeDeparture: (json['realtimeDeparture'] as num).toInt(),
         realtime: json['realtime'] as bool,
         realtimeState: RealtimeState.fromWire(json['realtimeState'] as String),
-        typicalDelay: (json['typicalDelay'] as num?)?.toInt(),
+        typicalArrivalDelay: (json['typicalArrivalDelay'] as num?)?.toInt(),
+        typicalDepartureDelay: (json['typicalDepartureDelay'] as num?)?.toInt(),
+        levelArrival: (json['levelArrival'] as num?)?.toInt(),
+        levelDeparture: (json['levelDeparture'] as num?)?.toInt(),
         pickupType: json['pickupType'] == null
             ? null
             : PickupDropoffType.fromWire(json['pickupType'] as String),
@@ -2198,7 +2271,12 @@ class Stoptime {
         'realtimeDeparture': realtimeDeparture,
         'realtime': realtime,
         'realtimeState': realtimeState.toJson(),
-        'typicalDelay': typicalDelay == null ? null : typicalDelay!,
+        'typicalArrivalDelay':
+            typicalArrivalDelay == null ? null : typicalArrivalDelay!,
+        'typicalDepartureDelay':
+            typicalDepartureDelay == null ? null : typicalDepartureDelay!,
+        'levelArrival': levelArrival == null ? null : levelArrival!,
+        'levelDeparture': levelDeparture == null ? null : levelDeparture!,
         'pickupType': pickupType == null ? null : pickupType!.toJson(),
         'dropoffType': dropoffType == null ? null : dropoffType!.toJson(),
         'stopPosition': stopPosition == null ? null : stopPosition!,
@@ -2232,7 +2310,7 @@ class TripGeometry {
 
 /// `estimatedDelays` is the history table, or null when the trip id resolves to no trip, the stop position is not on the trip, or the trip has no history at that stop on the service date's day type and no earlier trip of the pattern shifts its arrival at any level.
 class EstimatedDelaysResponse {
-  /// Three entries, in the order `STANDARD`, `SAFE`, `VERY_SAFE`. History only: live realtime never changes them, so for a live trip they are present while `typicalDelay` is null. For a trip without live realtime they equal `trip`'s `typicalDelay` wherever that is not null, unless a live trip ahead of it in the pattern shifts that value; a level with no shift is 0.
+  /// Three entries, in the order `STANDARD`, `SAFE`, `VERY_SAFE`. History only: live realtime never changes them, so for a live trip they are present while `typicalArrivalDelay` and `typicalDepartureDelay` are null. For a trip without live realtime they equal `trip`'s `typicalArrivalDelay` and `typicalDepartureDelay` wherever those are not null, unless a live trip ahead of it in the pattern shifts that value; a level with no shift is 0.
   final List<EstimatedDelay>? estimatedDelays;
 
   const EstimatedDelaysResponse({
@@ -2256,22 +2334,28 @@ class EstimatedDelaysResponse {
 class EstimatedDelay {
   final Reliability reliability;
 
-  /// Seconds: the level's percentile of the trip's recorded delay at this stop on the service date's day type, from the environment's realtime history; never below 0.
-  final int delay;
+  /// Seconds: the level's percentile of how late the trip has arrived at this stop on the service date's day type, from the environment's realtime history; never below 0.
+  final int arrivalDelay;
+
+  /// Seconds: the level's percentile of how early the trip has departed this stop on the service date's day type, from the environment's realtime history, as an offset from the scheduled departure; never above 0. Null when the history has no early side at this stop.
+  final int? departureDelay;
 
   const EstimatedDelay({
     required this.reliability,
-    required this.delay,
+    required this.arrivalDelay,
+    required this.departureDelay,
   });
 
   factory EstimatedDelay.fromJson(Map<String, dynamic> json) => EstimatedDelay(
         reliability: Reliability.fromWire(json['reliability'] as String),
-        delay: (json['delay'] as num).toInt(),
+        arrivalDelay: (json['arrivalDelay'] as num).toInt(),
+        departureDelay: (json['departureDelay'] as num?)?.toInt(),
       );
 
   Map<String, dynamic> toJson() => {
         'reliability': reliability.toJson(),
-        'delay': delay,
+        'arrivalDelay': arrivalDelay,
+        'departureDelay': departureDelay == null ? null : departureDelay!,
       };
 }
 
