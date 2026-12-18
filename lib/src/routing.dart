@@ -37,6 +37,12 @@ class Leg {
   /// realtime or no delay history, and on a walk leg.
   final Duration? typicalDepartureDelay;
 
+  /// The typical delay of the trip's arrival at this leg's boarding stop at the requested
+  /// [PlanOptions.reliability]: the same history as [typicalArrivalDelay], taken at the boarding stop instead of
+  /// the alighting stop, never below zero. It moves none of the leg's times. Null when no reliability was
+  /// requested, the trip has live realtime or no delay history, and on a walk leg.
+  final Duration? typicalStartArrivalDelay;
+
   /// The boarding time at the requested [PlanOptions.reliability]: the time to be at the stop by. Null when no
   /// reliability was requested, on a walk leg, and for a live trip without a prediction at that level.
   final String? startLevel;
@@ -129,6 +135,7 @@ class Leg {
     this.endDelay,
     this.typicalArrivalDelay,
     this.typicalDepartureDelay,
+    this.typicalStartArrivalDelay,
     this.startLevel,
     this.endLevel,
     this.startLevelDelay,
@@ -1442,6 +1449,7 @@ Leg _mapLeg(wire.Leg w) {
     endDelay: _durationFromWire(endEstimated?.delay),
     typicalArrivalDelay: _durationFromSeconds(w.typicalArrivalDelay),
     typicalDepartureDelay: _durationFromSeconds(w.typicalDepartureDelay),
+    typicalStartArrivalDelay: _durationFromSeconds(w.typicalStartArrivalDelay),
     startLevel: startLevel?.time,
     endLevel: endLevel?.time,
     startLevelDelay: _durationFromWire(startLevel?.delay),

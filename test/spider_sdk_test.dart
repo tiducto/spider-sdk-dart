@@ -93,6 +93,7 @@ Json legJson([Json o = const {}]) => {
       'end': {'scheduledTime': '2026-08-21T10:15:00Z', 'estimated': null},
       'typicalArrivalDelay': 0,
       'typicalDepartureDelay': 0,
+      'typicalStartArrivalDelay': 0,
       'realtimeState': 'SCHEDULED',
       'realTime': false,
       'serviceDate': '2026-08-21',
@@ -590,6 +591,24 @@ void main() {
       expect(legs[1].startLevelDelay, isNull);
       expect(legs[1].endLevel, isNull);
       expect(legs[1].endLevelDelay, isNull);
+    });
+
+    test('plan maps the typical start arrival delay, null when absent',
+        () async {
+      final body = planJson(itineraries: [
+        itineraryJson([
+          legJson({'typicalStartArrivalDelay': 90}),
+          legJson({'typicalStartArrivalDelay': null}),
+        ])
+      ]);
+      final (client, _) = makeClient((_) => resp(body));
+      final result = await client.routing.plan(const PlanOptions(
+          origin: Location.stop('A'),
+          destination: Location.stop('D'),
+          reliability: Reliability.safe));
+      final legs = (result as Success<Route>).value.edges.single.itinerary.legs;
+      expect(legs[0].typicalStartArrivalDelay, const Duration(seconds: 90));
+      expect(legs[1].typicalStartArrivalDelay, isNull);
     });
 
     test('plan maps the boarding and alighting stop positions', () async {
@@ -3029,6 +3048,28 @@ void main() {
       expect(vars.containsKey('searchWindow'), false);
       expect(vars['targetResults'], 4);
       expect(vars['maxWindow'], 'PT180M');
+    });
+
+    test('planStream maps the typical start arrival delay, null when absent',
+        () async {
+      final frames = 'event: chunk\n'
+          'data: ${chunkJson([
+            itineraryJson([
+              legJson({'typicalStartArrivalDelay': 120}),
+              legJson({'typicalStartArrivalDelay': null}),
+            ])
+          ])}\n'
+          '\n'
+          'event: pageInfo\n'
+          'data: ${streamPageInfoJson({})}\n'
+          '\n';
+      final (client, _) = makeStreamClient(200, frames);
+      final events = await client.routing
+          .planStream(stopsAB, targetResults: 5, maxWindowMinutes: 120)
+          .toList();
+      final legs = (events[0] as PlanStreamResult).itineraries.single.legs;
+      expect(legs[0].typicalStartArrivalDelay, const Duration(seconds: 120));
+      expect(legs[1].typicalStartArrivalDelay, isNull);
     });
 
     test('planStream sends reliability when set', () async {
