@@ -92,6 +92,7 @@ Json legJson([Json o = const {}]) => {
       'start': {'scheduledTime': '2026-08-21T10:00:00Z', 'estimated': null},
       'end': {'scheduledTime': '2026-08-21T10:15:00Z', 'estimated': null},
       'typicalArrivalDelay': 0,
+      'typicalDepartureDelay': 0,
       'realtimeState': 'SCHEDULED',
       'realTime': false,
       'serviceDate': '2026-08-21',
@@ -158,7 +159,10 @@ Json stoptimeJson(String tripId, [Json o = const {}]) => {
       'realtimeDeparture': 36000,
       'realtime': false,
       'realtimeState': 'SCHEDULED',
-      'typicalDelay': 0,
+      'typicalArrivalDelay': 0,
+      'typicalDepartureDelay': 0,
+      'levelArrival': null,
+      'levelDeparture': null,
       'pickupType': 'SCHEDULED',
       'dropoffType': 'SCHEDULED',
       'stopPosition': null,
@@ -194,7 +198,10 @@ Json tripStoptimeJson(String stopId,
       'realtimeDeparture': 36000,
       'realtime': false,
       'realtimeState': 'SCHEDULED',
-      'typicalDelay': 0,
+      'typicalArrivalDelay': 0,
+      'typicalDepartureDelay': 0,
+      'levelArrival': null,
+      'levelDeparture': null,
       'pickupType': 'SCHEDULED',
       'dropoffType': 'SCHEDULED',
       'stopPosition': null,
@@ -545,6 +552,44 @@ void main() {
       expect(legs[1].interlineWithPreviousLeg, true);
       expect(legs[2].typicalArrivalDelay, isNull);
       expect(legs[2].interlineWithPreviousLeg, false);
+    });
+
+    test('plan maps the typical departure delay and the level times', () async {
+      final body = planJson(itineraries: [
+        itineraryJson([
+          legJson({
+            'start': {
+              'scheduledTime': '2026-08-21T10:00:00Z',
+              'estimated': null,
+              'level': {'time': '2026-08-21T09:59:00Z', 'delay': '-PT1M'},
+            },
+            'end': {
+              'scheduledTime': '2026-08-21T10:15:00Z',
+              'estimated': null,
+              'level': {'time': '2026-08-21T10:17:30Z', 'delay': 'PT2M30S'},
+            },
+            'typicalArrivalDelay': 150,
+            'typicalDepartureDelay': -60,
+          }),
+          legJson({'typicalArrivalDelay': null, 'typicalDepartureDelay': null}),
+        ])
+      ]);
+      final (client, _) = makeClient((_) => resp(body));
+      final result = await client.routing.plan(const PlanOptions(
+          origin: Location.stop('A'),
+          destination: Location.stop('D'),
+          reliability: Reliability.safe));
+      final legs = (result as Success<Route>).value.edges.single.itinerary.legs;
+      expect(legs[0].typicalDepartureDelay, const Duration(seconds: -60));
+      expect(legs[0].startLevel, '2026-08-21T09:59:00Z');
+      expect(legs[0].startLevelDelay, const Duration(minutes: -1));
+      expect(legs[0].endLevel, '2026-08-21T10:17:30Z');
+      expect(legs[0].endLevelDelay, const Duration(seconds: 150));
+      expect(legs[1].typicalDepartureDelay, isNull);
+      expect(legs[1].startLevel, isNull);
+      expect(legs[1].startLevelDelay, isNull);
+      expect(legs[1].endLevel, isNull);
+      expect(legs[1].endLevelDelay, isNull);
     });
 
     test('plan maps the boarding and alighting stop positions', () async {
@@ -1045,24 +1090,40 @@ void main() {
       expect(bare.wheelchairAccessible, isNull);
     });
 
-    test('departures maps the typical delay, null when unknown', () async {
+    test(
+        'departures maps the typical delays and level times, null when unknown',
+        () async {
       final body = departuresJson([
-        stoptimeJson('1:T1', {'typicalDelay': 45}),
-        stoptimeJson('1:T2', {'typicalDelay': null}),
+        stoptimeJson('1:T1', {
+          'typicalArrivalDelay': 45,
+          'typicalDepartureDelay': -30,
+          'levelArrival': 36045,
+          'levelDeparture': 35970,
+        }),
+        stoptimeJson('1:T2', {
+          'typicalArrivalDelay': null,
+          'typicalDepartureDelay': null,
+        }),
       ]);
       final (client, _) = makeClient((_) => resp(body));
       final departures =
           ((await client.routing.departures('S')) as Success<List<Departure>>)
               .value;
-      expect(departures.map((d) => d.typicalDelay).toList(),
+      expect(departures.map((d) => d.typicalArrivalDelay).toList(),
           [const Duration(seconds: 45), null]);
+      expect(departures.map((d) => d.typicalDepartureDelay).toList(),
+          [const Duration(seconds: -30), null]);
+      expect(departures.map((d) => d.levelArrivalEpochMs).toList(),
+          [(1784066400 + 36045) * 1000, null]);
+      expect(departures.map((d) => d.levelDepartureEpochMs).toList(),
+          [(1784066400 + 35970) * 1000, null]);
 
       final (stationClient, _) =
           makeClient((_) => resp(departuresJson([stoptimeJson('1:T1')])));
       final fromStation = ((await stationClient.routing.departures('1:ST'))
               as Success<List<Departure>>)
           .value;
-      expect(fromStation.single.typicalDelay, Duration.zero);
+      expect(fromStation.single.typicalArrivalDelay, Duration.zero);
     });
 
     test('departures maps the stop position, null when absent', () async {
@@ -1296,18 +1357,34 @@ void main() {
       expect(bare.wheelchairAccessible, isNull);
     });
 
-    test('trip maps the typical delay per stop, null when unknown', () async {
+    test(
+        'trip maps the typical delays and level times per stop, null when unknown',
+        () async {
       final body = tripJson([
-        tripStoptimeJson('1:S1', {'typicalDelay': 30}),
-        tripStoptimeJson(
-            '1:S2', {'scheduledArrival': 36600, 'typicalDelay': null}),
+        tripStoptimeJson('1:S1', {
+          'typicalArrivalDelay': 30,
+          'typicalDepartureDelay': -15,
+          'levelArrival': 36030,
+          'levelDeparture': 35985,
+        }),
+        tripStoptimeJson('1:S2', {
+          'scheduledArrival': 36600,
+          'typicalArrivalDelay': null,
+          'typicalDepartureDelay': null,
+        }),
       ]);
       final (client, _) = makeClient((_) => resp(body));
       final trip = ((await client.routing.trip('T1', '2026-08-21'))
               as Success<TripDetails>)
           .value;
-      expect(trip.stops.map((s) => s.typicalDelay).toList(),
+      expect(trip.stops.map((s) => s.typicalArrivalDelay).toList(),
           [const Duration(seconds: 30), null]);
+      expect(trip.stops.map((s) => s.typicalDepartureDelay).toList(),
+          [const Duration(seconds: -15), null]);
+      expect(trip.stops.map((s) => s.levelArrivalEpochMs).toList(),
+          [(1787263200 + 36030) * 1000, null]);
+      expect(trip.stops.map((s) => s.levelDepartureEpochMs).toList(),
+          [(1787263200 + 35985) * 1000, null]);
     });
 
     test('trip maps the stop position and the geometry index per stop',
@@ -1380,22 +1457,30 @@ void main() {
 
     test('estimatedDelays GETs the trip run and stop position', () async {
       final (client, mock) = makeClient((_) => resp(estimatedDelaysJson([
-            {'reliability': 'STANDARD', 'delay': 30},
-            {'reliability': 'SAFE', 'delay': 60},
-            {'reliability': 'VERY_SAFE', 'delay': 120},
+            {
+              'reliability': 'STANDARD',
+              'arrivalDelay': 30,
+              'departureDelay': 0
+            },
+            {'reliability': 'SAFE', 'arrivalDelay': 60, 'departureDelay': -30},
+            {
+              'reliability': 'VERY_SAFE',
+              'arrivalDelay': 120,
+              'departureDelay': null
+            },
           ])));
       final result =
           await client.routing.estimatedDelays('1:T1', '2026-08-21', 4);
       final delays = (result as Success<EstimatedDelays?>).value!;
-      expect((
-        delays.standard,
-        delays.safe,
-        delays.verySafe
-      ), (
-        const Duration(seconds: 30),
-        const Duration(minutes: 1),
-        const Duration(minutes: 2)
-      ));
+      expect(
+          [delays.standard, delays.safe, delays.verySafe]
+              .map((l) => (l.arrivalDelay, l.departureDelay))
+              .toList(),
+          [
+            (const Duration(seconds: 30), Duration.zero),
+            (const Duration(minutes: 1), const Duration(seconds: -30)),
+            (const Duration(minutes: 2), null),
+          ]);
       final req = mock.requests.single;
       expect(req.method, 'GET');
       expect(req.body, isNull);
@@ -1426,17 +1511,19 @@ void main() {
 
     test('estimatedDelays maps entries by level, not position', () async {
       final (client, _) = makeClient((_) => resp(estimatedDelaysJson([
-            {'reliability': 'VERY_SAFE', 'delay': 90},
-            {'reliability': 'STANDARD', 'delay': 0},
-            {'reliability': 'SAFE', 'delay': 45},
+            {'reliability': 'VERY_SAFE', 'arrivalDelay': 90},
+            {'reliability': 'STANDARD', 'arrivalDelay': 0},
+            {'reliability': 'SAFE', 'arrivalDelay': 45, 'departureDelay': -20},
           ])));
       final delays =
           ((await client.routing.estimatedDelays('1:T1', '2026-08-21', 0))
                   as Success<EstimatedDelays?>)
               .value!;
-      expect(delays.standard, Duration.zero);
-      expect(delays.safe, const Duration(seconds: 45));
-      expect(delays.verySafe, const Duration(seconds: 90));
+      expect(delays.standard.arrivalDelay, Duration.zero);
+      expect(delays.safe.arrivalDelay, const Duration(seconds: 45));
+      expect(delays.safe.departureDelay, const Duration(seconds: -20));
+      expect(delays.verySafe.arrivalDelay, const Duration(seconds: 90));
+      expect(delays.verySafe.departureDelay, isNull);
     });
 
     test('estimatedDelays null is a success', () async {
@@ -1451,16 +1538,19 @@ void main() {
         () async {
       for (final entries in [
         [
-          {'reliability': 'STANDARD', 'delay': 30},
-          {'reliability': 'SAFE', 'delay': 60},
+          {'reliability': 'STANDARD', 'arrivalDelay': 30},
+          {'reliability': 'SAFE', 'arrivalDelay': 60},
+        ],
+        [
+          {'reliability': 'STANDARD', 'arrivalDelay': 30},
+          {'reliability': 'SAFE', 'arrivalDelay': 60},
+          {'reliability': 'EXTREME', 'arrivalDelay': 120},
+        ],
+        [
+          {'reliability': 'STANDARD', 'arrivalDelay': '30'},
         ],
         [
           {'reliability': 'STANDARD', 'delay': 30},
-          {'reliability': 'SAFE', 'delay': 60},
-          {'reliability': 'EXTREME', 'delay': 120},
-        ],
-        [
-          {'reliability': 'STANDARD', 'delay': '30'},
         ],
       ]) {
         final (client, _) =

@@ -226,8 +226,9 @@ enum InputField {
   }
 }
 
-/// The delay level used for planning (plan) and for `typicalDelay` (departures, trip): a percentile of the
-/// trip's recorded delay.
+/// The delay level used for planning (plan) and for the typical delays and level times (departures, trip): a
+/// percentile of the trip's recorded delay, how late it arrives for an arrival and how early it departs for a
+/// departure.
 enum Reliability {
   /// The median (p50).
   standard('STANDARD'),

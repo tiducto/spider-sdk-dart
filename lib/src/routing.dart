@@ -31,6 +31,24 @@ class Leg {
   /// The typical delay planned into this leg's arrival at the requested [PlanOptions.reliability]; null when no
   /// reliability was requested or the trip has no delay history.
   final Duration? typicalArrivalDelay;
+
+  /// The typical delay of this leg's departure at the requested [PlanOptions.reliability]: how early the trip
+  /// leaves the boarding stop, never above zero; null when no reliability was requested, the trip has live
+  /// realtime or no delay history, and on a walk leg.
+  final Duration? typicalDepartureDelay;
+
+  /// The boarding time at the requested [PlanOptions.reliability]: the time to be at the stop by. Null when no
+  /// reliability was requested, on a walk leg, and for a live trip without a prediction at that level.
+  final String? startLevel;
+
+  /// The arrival time at the requested [PlanOptions.reliability]; null as [startLevel].
+  final String? endLevel;
+
+  /// [startLevel]'s difference from [startScheduled]; negative when earlier.
+  final Duration? startLevelDelay;
+
+  /// [endLevel]'s difference from [endScheduled].
+  final Duration? endLevelDelay;
   final bool isRealtime;
 
   /// The realtime state of the leg's trip; [RealtimeState.scheduled] on a walk leg.
@@ -110,6 +128,11 @@ class Leg {
     this.startDelay,
     this.endDelay,
     this.typicalArrivalDelay,
+    this.typicalDepartureDelay,
+    this.startLevel,
+    this.endLevel,
+    this.startLevelDelay,
+    this.endLevelDelay,
     this.isRealtime = false,
     this.realtimeState,
     this.serviceDate,
@@ -231,9 +254,22 @@ class Departure {
   final bool isRealtime;
   final RealtimeState? realtimeState;
 
-  /// The typical delay at this stop for this trip at the requested reliability; null when no reliability is
-  /// passed, the trip has live realtime, or there is no history.
-  final Duration? typicalDelay;
+  /// The typical arrival delay at this stop for this trip at the requested reliability, never below zero; null
+  /// when no reliability is passed, the trip has live realtime, or there is no history.
+  final Duration? typicalArrivalDelay;
+
+  /// The typical departure delay at this stop for this trip at the requested reliability: how early it leaves,
+  /// never above zero; null as [typicalArrivalDelay].
+  final Duration? typicalDepartureDelay;
+
+  /// The trip's arrival at this stop at the requested reliability; for a live trip, predicted from what the
+  /// vehicle has passed. Null when no reliability is passed, the trip is canceled, or a live trip has passed the
+  /// stop or has no prediction at that level.
+  final int? levelArrivalEpochMs;
+
+  /// The trip's departure from this stop at the requested reliability, the time to be at the stop by; null as
+  /// [levelArrivalEpochMs].
+  final int? levelDepartureEpochMs;
   final String? headsign;
   final String tripGtfsId;
   final String routeGtfsId;
@@ -281,7 +317,10 @@ class Departure {
     required this.realtimeTimeEpochMs,
     required this.isRealtime,
     this.realtimeState,
-    this.typicalDelay,
+    this.typicalArrivalDelay,
+    this.typicalDepartureDelay,
+    this.levelArrivalEpochMs,
+    this.levelDepartureEpochMs,
     this.headsign,
     required this.tripGtfsId,
     required this.routeGtfsId,
@@ -338,9 +377,22 @@ class TripStop {
   final int realtimeDepartureEpochMs;
   final bool isRealtime;
 
-  /// The typical delay at this stop for this trip at the requested reliability; null when no reliability is
-  /// passed, the trip has live realtime, or there is no history.
-  final Duration? typicalDelay;
+  /// The typical arrival delay at this stop for this trip at the requested reliability, never below zero; null
+  /// when no reliability is passed, the trip has live realtime, or there is no history.
+  final Duration? typicalArrivalDelay;
+
+  /// The typical departure delay at this stop for this trip at the requested reliability: how early it leaves,
+  /// never above zero; null as [typicalArrivalDelay].
+  final Duration? typicalDepartureDelay;
+
+  /// The trip's arrival at this stop at the requested reliability; for a live trip, predicted from what the
+  /// vehicle has passed. Null when no reliability is passed, the trip is canceled, or a live trip has passed the
+  /// stop or has no prediction at that level.
+  final int? levelArrivalEpochMs;
+
+  /// The trip's departure from this stop at the requested reliability, the time to be at the stop by; null as
+  /// [levelArrivalEpochMs].
+  final int? levelDepartureEpochMs;
   final WheelchairBoarding? wheelchairBoarding;
 
   /// The platform or track code (GTFS `platform_code`), when the feed gives one.
@@ -377,7 +429,10 @@ class TripStop {
     required this.realtimeArrivalEpochMs,
     required this.realtimeDepartureEpochMs,
     required this.isRealtime,
-    this.typicalDelay,
+    this.typicalArrivalDelay,
+    this.typicalDepartureDelay,
+    this.levelArrivalEpochMs,
+    this.levelDepartureEpochMs,
     this.wheelchairBoarding,
     this.platformCode,
     this.zoneId,
@@ -440,21 +495,32 @@ class TripDetails {
   });
 }
 
-/// A trip's recorded delay at one stop at each [Reliability] level, from the environment's realtime history.
+/// A trip's recorded delays at one stop at each [Reliability] level, from the environment's realtime history.
 class EstimatedDelays {
   /// The p50 ([Reliability.standard]).
-  final Duration standard;
+  final LevelDelays standard;
 
   /// The p70 ([Reliability.safe]).
-  final Duration safe;
+  final LevelDelays safe;
 
   /// The p90 ([Reliability.verySafe]).
-  final Duration verySafe;
+  final LevelDelays verySafe;
   const EstimatedDelays({
     required this.standard,
     required this.safe,
     required this.verySafe,
   });
+}
+
+/// A trip's recorded delays at one stop at one [Reliability] level.
+class LevelDelays {
+  /// How late the trip arrives at the level; never below zero.
+  final Duration arrivalDelay;
+
+  /// How early the trip departs at the level, from the scheduled departure; never above zero. Null when the
+  /// history has no early side at this stop.
+  final Duration? departureDelay;
+  const LevelDelays({required this.arrivalDelay, this.departureDelay});
 }
 
 /// Options for a trip-plan search. [departAt]/[arriveBy] are mutually exclusive (arriveBy wins if both set;
@@ -489,8 +555,8 @@ class PlanOptions {
   /// and ways mapped as not wheelchair accessible. The feed's accessibility data limits what this guarantees.
   final bool wheelchairAccessible;
 
-  /// Plans each arrival with the trip's typical delay at this level ([Leg.typicalArrivalDelay]); null plans on
-  /// the timetable.
+  /// Boards only trips whose departure at this level the rider makes ([Leg.startLevel]) and arrives at the
+  /// arrival at this level ([Leg.endLevel]); null plans on the timetable.
   final Reliability? reliability;
 
   /// The modes no itinerary may ride; sent as `modes.transit.exclude`.
@@ -711,7 +777,8 @@ class SpiderRouting {
   /// Departures from a stop, soonest first: up to [numberOfDepartures] (default 30; the environment sets the
   /// maximum) within [timeRangeSeconds] (default 24 h) of [startTime] (default now). A [timeRangeSeconds] that
   /// isn't above 0 and at most 24 h fails with [SpiderErrorCode.badRequest] (field `timeRange`) without a
-  /// request. [reliability] is the level [Departure.typicalDelay] is given at; null leaves it null.
+  /// request. [reliability] is the level [Departure.typicalArrivalDelay], [Departure.typicalDepartureDelay] and the
+  /// level times are given at; null leaves them null.
   /// [excludedModes] leaves out every departure of those modes before [numberOfDepartures] counts, so the board
   /// (and each later one paged by [startTime]) still holds up to [numberOfDepartures] departures of the other
   /// modes; empty leaves out nothing, and [TransitMode.walk] and [TransitMode.unknown] are ignored.
@@ -775,7 +842,8 @@ class SpiderRouting {
   /// [LiveVehicle.startTime] or [TripUpdate.startTime]) picks the run of a frequency-based trip by its start
   /// time; null or empty answers the trip's first run on [serviceDate], and a time no run starts at is an
   /// unknown trip.
-  /// [reliability] is the level [TripStop.typicalDelay] is given at; null leaves it null.
+  /// [reliability] is the level [TripStop.typicalArrivalDelay], [TripStop.typicalDepartureDelay] and the level
+  /// times are given at; null leaves them null.
   Future<SpiderResult<TripDetails>> trip(String tripId, String serviceDate,
       {String? startTime, Reliability? reliability}) async {
     final invalid = invalidServiceDate(serviceDate);
@@ -799,10 +867,11 @@ class SpiderRouting {
     }
   }
 
-  /// The trip run's recorded delay at the stop at [stopPosition] (a [TripStop.stopPosition]) at each
-  /// reliability level; null when the trip, the stop position or its history is unknown. History only, so live
-  /// realtime never changes them: they are present for a live trip whose [TripStop.typicalDelay] is null. For a
-  /// trip without live realtime they equal [trip]'s [TripStop.typicalDelay] at that level wherever that is not
+  /// The trip run's recorded arrival and departure delays at the stop at [stopPosition] (a
+  /// [TripStop.stopPosition]) at each reliability level; null when the trip, the stop position or its history is
+  /// unknown. History only, so live realtime never changes them: they are present for a live trip whose
+  /// [TripStop.typicalArrivalDelay] is null. For a trip without live realtime they equal [trip]'s
+  /// [TripStop.typicalArrivalDelay] and [TripStop.typicalDepartureDelay] at that level wherever those are not
   /// null; a level with no shift is zero. [startTime] picks the run of a frequency-based trip as in [trip]; a
   /// time no run starts at answers null. A malformed [serviceDate] fails with [SpiderErrorCode.badRequest]
   /// without sending a request.
@@ -1049,15 +1118,18 @@ EstimatedDelays? _decodeEstimatedDelays(Map<String, dynamic> json) {
         'failed to decode GET /routing/v1/estimated-delays', e);
   }
   if (entries == null) return null;
-  final byLevel = {for (final e in entries) e.reliability: e.delay};
-  Duration level(wire.Reliability reliability) {
-    final seconds = byLevel[reliability];
-    if (seconds == null) {
+  final byLevel = {for (final e in entries) e.reliability: e};
+  LevelDelays level(wire.Reliability reliability) {
+    final entry = byLevel[reliability];
+    if (entry == null) {
       throw SpiderDecodingError(
           'failed to decode GET /routing/v1/estimated-delays',
           'no ${reliability.wire} entry');
     }
-    return Duration(seconds: seconds);
+    return LevelDelays(
+      arrivalDelay: Duration(seconds: entry.arrivalDelay),
+      departureDelay: _durationFromSeconds(entry.departureDelay),
+    );
   }
 
   return EstimatedDelays(
@@ -1354,6 +1426,8 @@ Itinerary _mapItinerary(wire.Itinerary w) => Itinerary(
 Leg _mapLeg(wire.Leg w) {
   final startEstimated = w.start.estimated;
   final endEstimated = w.end.estimated;
+  final startLevel = w.start.level;
+  final endLevel = w.end.level;
   final fromStop = w.from.stop;
   final toStop = w.to.stop;
   final route = w.route;
@@ -1367,6 +1441,11 @@ Leg _mapLeg(wire.Leg w) {
     startDelay: _durationFromWire(startEstimated?.delay),
     endDelay: _durationFromWire(endEstimated?.delay),
     typicalArrivalDelay: _durationFromSeconds(w.typicalArrivalDelay),
+    typicalDepartureDelay: _durationFromSeconds(w.typicalDepartureDelay),
+    startLevel: startLevel?.time,
+    endLevel: endLevel?.time,
+    startLevelDelay: _durationFromWire(startLevel?.delay),
+    endLevelDelay: _durationFromWire(endLevel?.delay),
     isRealtime: w.realTime,
     realtimeState: RealtimeState.fromWire(w.realtimeState.wire),
     serviceDate: w.serviceDate,
@@ -1438,6 +1517,9 @@ PickupDropoffType? _pickupDropoff(wire.PickupDropoffType? w) =>
 Duration? _durationFromSeconds(int? seconds) =>
     seconds == null ? null : Duration(seconds: seconds);
 
+int? _epochMs(int serviceDay, int? seconds) =>
+    seconds == null ? null : (serviceDay + seconds) * 1000;
+
 final _isoDurationPattern = RegExp(
     r'^(-)?P(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$');
 
@@ -1464,7 +1546,10 @@ List<Departure> _mapDepartures(wire.DepartureBoard stop) => [
           realtimeTimeEpochMs: (st.serviceDay + st.realtimeDeparture) * 1000,
           isRealtime: st.realtime,
           realtimeState: RealtimeState.fromWire(st.realtimeState.wire),
-          typicalDelay: _durationFromSeconds(st.typicalDelay),
+          typicalArrivalDelay: _durationFromSeconds(st.typicalArrivalDelay),
+          typicalDepartureDelay: _durationFromSeconds(st.typicalDepartureDelay),
+          levelArrivalEpochMs: _epochMs(st.serviceDay, st.levelArrival),
+          levelDepartureEpochMs: _epochMs(st.serviceDay, st.levelDeparture),
           headsign: st.headsign,
           tripGtfsId: st.trip.gtfsId,
           routeGtfsId: st.trip.route.gtfsId,
@@ -1516,7 +1601,10 @@ TripDetails _mapTrip(wire.TripTimetable w, String serviceDate) {
           realtimeDepartureEpochMs:
               (st.serviceDay + st.realtimeDeparture) * 1000,
           isRealtime: st.realtime,
-          typicalDelay: _durationFromSeconds(st.typicalDelay),
+          typicalArrivalDelay: _durationFromSeconds(st.typicalArrivalDelay),
+          typicalDepartureDelay: _durationFromSeconds(st.typicalDepartureDelay),
+          levelArrivalEpochMs: _epochMs(st.serviceDay, st.levelArrival),
+          levelDepartureEpochMs: _epochMs(st.serviceDay, st.levelDeparture),
           wheelchairBoarding:
               WheelchairBoarding.fromWire(st.stop.wheelchairBoarding.wire),
           platformCode: st.stop.platformCode,
