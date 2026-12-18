@@ -1057,6 +1057,9 @@ class Leg {
   /// Seconds of departure delay at the requested `reliability`: that level's percentile of how early the trip has departed the boarding stop on the service date's day type, from the environment's realtime history, as an offset from the scheduled departure. Never above 0. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history, and on a walk leg.
   final int? typicalDepartureDelay;
 
+  /// Seconds of arrival delay at this leg's start at the requested `reliability`: that level's percentile of how late the trip has arrived at the boarding stop, `from`, on the service date's day type, from the environment's realtime history. The same history as `typicalArrivalDelay`, taken at the boarding stop instead of the alighting stop, and equal to `trip`'s `typicalArrivalDelay` for that stop at that level. It moves none of the leg's times. Never below 0. At each level, no trip arrives at a stop, delay applied, before an earlier trip of the same pattern does. Null when `reliability` is omitted, when the trip has live realtime, a canceled trip included, or when there is no history, and on a walk leg.
+  final int? typicalStartArrivalDelay;
+
   /// The realtime state of the leg's trip; `SCHEDULED` on a walk leg.
   final RealtimeState realtimeState;
 
@@ -1102,6 +1105,7 @@ class Leg {
     required this.end,
     required this.typicalArrivalDelay,
     required this.typicalDepartureDelay,
+    required this.typicalStartArrivalDelay,
     required this.realtimeState,
     required this.realTime,
     required this.serviceDate,
@@ -1125,6 +1129,8 @@ class Leg {
         end: LegTime.fromJson(json['end'] as Map<String, dynamic>),
         typicalArrivalDelay: (json['typicalArrivalDelay'] as num?)?.toInt(),
         typicalDepartureDelay: (json['typicalDepartureDelay'] as num?)?.toInt(),
+        typicalStartArrivalDelay:
+            (json['typicalStartArrivalDelay'] as num?)?.toInt(),
         realtimeState: RealtimeState.fromWire(json['realtimeState'] as String),
         realTime: json['realTime'] as bool,
         serviceDate: json['serviceDate'] as String?,
@@ -1157,6 +1163,8 @@ class Leg {
             typicalArrivalDelay == null ? null : typicalArrivalDelay!,
         'typicalDepartureDelay':
             typicalDepartureDelay == null ? null : typicalDepartureDelay!,
+        'typicalStartArrivalDelay':
+            typicalStartArrivalDelay == null ? null : typicalStartArrivalDelay!,
         'realtimeState': realtimeState.toJson(),
         'realTime': realTime,
         'serviceDate': serviceDate == null ? null : serviceDate!,
