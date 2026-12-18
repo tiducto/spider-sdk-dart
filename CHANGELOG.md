@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.0
+
+Targets Spider API contract `1.16`.
+
+### Added
+
+- **`Leg.typicalStartArrivalDelay`** (`Duration?`): how late the trip arrives at the leg's boarding stop at the
+  requested `reliability`, never below zero; the same history as `typicalArrivalDelay`, taken at the boarding stop.
+  It moves none of the leg's times. History only, so null without `reliability`, for a trip with live realtime and
+  on a walk leg.
+
 ## 1.15.0
 
 Targets Spider API contract `1.15`. Breaking, released as a minor under contract waiver
