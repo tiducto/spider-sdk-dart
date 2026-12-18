@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.15.0
+
+Targets Spider API contract `1.15`. Breaking, released as a minor under contract waiver
+`reliability-arrival-departure`.
+
+### Added
+
+- **`typicalDepartureDelay`** (`Duration?`) on `Leg`, `Departure` and `TripStop`: how early the trip departs at the
+  requested `reliability`, never above zero. History only, so null for a trip with live realtime, as
+  `typicalArrivalDelay`.
+- **`levelArrivalEpochMs`** and **`levelDepartureEpochMs`** (`int?`) on `Departure` and `TripStop`: the trip's
+  arrival and departure at the requested `reliability`; for a live trip, predicted from what the vehicle has passed.
+  Null without `reliability`, on a canceled trip, and for a live trip at a passed stop or without a prediction.
+- **`Leg.startLevel`** / **`Leg.endLevel`** (`String?`, ISO-8601) and **`Leg.startLevelDelay`** /
+  **`Leg.endLevelDelay`** (`Duration?`): the boarding time to be at the stop by and the arrival at the requested
+  `reliability`, and their difference from the schedule.
+- **`LevelDelays`**: one level of `estimatedDelays`, with `arrivalDelay` (`Duration`, never below zero) and
+  `departureDelay` (`Duration?`, never above zero; null when the history has no early side at the stop).
+
+### Changed (breaking)
+
+- `Departure.typicalDelay` and `TripStop.typicalDelay` are renamed **`typicalArrivalDelay`**.
+- `EstimatedDelays.standard`, `safe` and `verySafe` are `LevelDelays`, not `Duration`.
+- With `reliability`, planning boards only trips whose level departure the rider makes and arrives at the level
+  arrival; a live trip's level times are predicted from what its vehicle has passed.
+
 ## 1.14.0
 
 Targets Spider API contract `1.14`.
