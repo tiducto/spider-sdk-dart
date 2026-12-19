@@ -26,6 +26,7 @@ export 'src/routing.dart'
         StopDepartures,
         TripStop,
         TripDetails,
+        TripContinuation,
         EstimatedDelays,
         LevelDelays,
         PlanOptions,

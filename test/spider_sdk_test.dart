@@ -2773,6 +2773,90 @@ void main() {
     });
   });
 
+  group('trip continuations', () {
+    Json continuationJson(String tripId, Json o) => {
+          'trip': {'gtfsId': tripId, 'bikesAllowed': 'ALLOWED'},
+          'serviceDate': '2026-08-22',
+          'route': routeJson('1:R65', {
+            'shortName': '65',
+            'longName': 'Řečkovice - Záhřebská',
+            'mode': 'TRAM',
+            'color': '2C82C8',
+            'textColor': 'FFFFFF',
+          }),
+          'tripHeadsign': 'Řečkovice',
+          'handOffGeometry': null,
+          ...o,
+        };
+
+    Future<TripDetails> decode(Json o) async {
+      final (client, _) = makeClient((_) => resp(tripJson(const [], o)));
+      return ((await client.routing.trip('1:T1', '2026-08-21'))
+              as Success<TripDetails>)
+          .value;
+    }
+
+    test('a trip maps both continuations, with and without a hand-off path',
+        () async {
+      final trip = await decode({
+        'continuesAs': continuationJson('1:T2', {
+          'handOffGeometry': {
+            'points': '_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI',
+            'length': 3,
+          },
+        }),
+        'continuesFrom': continuationJson('1:T0', {
+          'serviceDate': '2026-08-21',
+          'route': routeJson('1:R12', {
+            'shortName': null,
+            'longName': null,
+            'mode': 'BUS',
+            'color': null,
+            'textColor': null,
+          }),
+          'tripHeadsign': null,
+        }),
+      });
+
+      final next = trip.continuesAs!;
+      expect(next.gtfsId, '1:T2');
+      expect(next.serviceDate, '2026-08-22');
+      expect(next.routeGtfsId, '1:R65');
+      expect(next.routeShortName, '65');
+      expect(next.routeLongName, 'Řečkovice - Záhřebská');
+      expect(next.routeColor, '2C82C8');
+      expect(next.routeTextColor, 'FFFFFF');
+      expect(next.mode, TransitMode.tram);
+      expect(next.headsign, 'Řečkovice');
+      expect(next.handOffGeometry.length, 3);
+      expect(next.handOffGeometry[0].lat, closeTo(38.5, 1e-5));
+      expect(next.handOffGeometry[0].lon, closeTo(-120.2, 1e-5));
+      expect(next.handOffGeometry[2].lat, closeTo(43.252, 1e-5));
+
+      final previous = trip.continuesFrom!;
+      expect(previous.gtfsId, '1:T0');
+      expect(previous.serviceDate, '2026-08-21');
+      expect(previous.routeGtfsId, '1:R12');
+      expect(previous.routeShortName, isNull);
+      expect(previous.routeLongName, isNull);
+      expect(previous.routeColor, isNull);
+      expect(previous.routeTextColor, isNull);
+      expect(previous.mode, TransitMode.bus);
+      expect(previous.headsign, isNull);
+      expect(previous.handOffGeometry, isEmpty);
+    });
+
+    test('null and absent continuations are null', () async {
+      final nulls = await decode({'continuesAs': null, 'continuesFrom': null});
+      expect(nulls.continuesAs, isNull);
+      expect(nulls.continuesFrom, isNull);
+
+      final absent = await decode(const {});
+      expect(absent.continuesAs, isNull);
+      expect(absent.continuesFrom, isNull);
+    });
+  });
+
   group('warmup', () {
     test(
         'issues one apikey-authenticated GET to /ping and returns the elapsed duration',
