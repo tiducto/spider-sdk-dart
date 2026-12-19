@@ -1077,7 +1077,7 @@ class Leg {
   /// Null on a walk leg and when the feed has none.
   final String? headsign;
 
-  /// Metres.
+  /// Metres. On a leg with `interlineWithPreviousLeg`, it includes the path the vehicle drives from where the previous leg's `legGeometry` ended to this leg's first stop.
   final double distance;
 
   /// Seconds.
@@ -1094,6 +1094,8 @@ class Leg {
 
   /// True on a transit leg ridden in the same vehicle as the previous leg: the vehicle carries on as another trip, often under another line number, and the rider stays on board. That change is not counted in `numberOfTransfers`. False on every other leg.
   final bool interlineWithPreviousLeg;
+
+  /// The leg's path. On a leg with `interlineWithPreviousLeg`, it starts where the previous leg's `legGeometry` ended: where the vehicle drives from the previous trip's last stop to this trip's first (`trip`'s `continuesAs.handOffGeometry`), that path comes first, and `distance` includes it.
   final Geometry legGeometry;
 
   /// The vehicle running the leg's trip run, as the realtime trip update names it. A Spider extension: OTP 2.10 has no vehicle on a leg. Null on a walk leg and until a vehicle is matched to the run.
@@ -2035,11 +2037,17 @@ class TripTimetable {
   final TripRoute route;
   final List<Stoptime> stoptimesForDate;
 
-  /// The trip's path; null when the feed has no shapes.
+  /// The trip's path, from its first stop to its last; null when the feed has no shapes. It never includes the path the vehicle drives to or from another trip (`continuesAs` and `continuesFrom` `handOffGeometry`).
   final TripGeometry? tripGeometry;
 
   /// The vehicle running the trip run answered (the requested `serviceDate`, and `startTime` for a frequency-based trip), as the realtime trip update names it. A Spider extension: OTP 2.10 has no vehicle on a trip. Null until a vehicle is matched to the run. Its `wheelchairAccessible` is the vehicle's realtime access, separate from this trip's `wheelchairAccessible`, which stays the timetable's.
   final TripVehicle? vehicle;
+
+  /// The trip the same vehicle runs next, on which a rider stays on board: a plan that rides this trip to its last stop and on carries on with it in a leg with `interlineWithPreviousLeg`. It is the next trip of this trip's block (`block_id`) on the same service day that starts at this trip's last stop or at one close by, no earlier than this trip arrives there, or the trip `transfers.txt` names as a stay-seated transfer (`transfer_type` 4); `transfer_type` 5 rules one out. A Spider extension: OTP 2.10 has no continuation on a trip. Realtime is merged in. Null for the last trip of a block, when the next trip starts elsewhere or too early, for a frequency-based trip, when this trip or the next is canceled, and on a date this trip does not run.
+  final TripContinuation? continuesAs;
+
+  /// The trip the same vehicle runs right before this one, on which a rider stays on board into this trip: the trip whose `continuesAs` is this one. A Spider extension: OTP 2.10 has no continuation on a trip. Realtime is merged in. Null for the first trip of a block, when this trip starts elsewhere than where the previous one ends or before it arrives there, for a frequency-based trip, when this trip or the previous one is canceled, and on a date this trip does not run.
+  final TripContinuation? continuesFrom;
 
   const TripTimetable({
     required this.gtfsId,
@@ -2051,6 +2059,8 @@ class TripTimetable {
     required this.stoptimesForDate,
     required this.tripGeometry,
     required this.vehicle,
+    required this.continuesAs,
+    required this.continuesFrom,
   });
 
   factory TripTimetable.fromJson(Map<String, dynamic> json) => TripTimetable(
@@ -2071,6 +2081,14 @@ class TripTimetable {
         vehicle: json['vehicle'] == null
             ? null
             : TripVehicle.fromJson(json['vehicle'] as Map<String, dynamic>),
+        continuesAs: json['continuesAs'] == null
+            ? null
+            : TripContinuation.fromJson(
+                json['continuesAs'] as Map<String, dynamic>),
+        continuesFrom: json['continuesFrom'] == null
+            ? null
+            : TripContinuation.fromJson(
+                json['continuesFrom'] as Map<String, dynamic>),
       );
 
   Map<String, dynamic> toJson() => {
@@ -2083,6 +2101,52 @@ class TripTimetable {
         'stoptimesForDate': stoptimesForDate.map((e) => e.toJson()).toList(),
         'tripGeometry': tripGeometry == null ? null : tripGeometry!.toJson(),
         'vehicle': vehicle == null ? null : vehicle!.toJson(),
+        'continuesAs': continuesAs == null ? null : continuesAs!.toJson(),
+        'continuesFrom': continuesFrom == null ? null : continuesFrom!.toJson(),
+      };
+}
+
+/// A trip the same vehicle runs right after or right before the answered one, on which a rider stays on board. `trip` answers its stops and times when called with its `trip.gtfsId` and `serviceDate`.
+class TripContinuation {
+  final Trip trip;
+
+  /// Its GTFS service date, `YYYY-MM-DD`: the value to call `trip` with. A vehicle's day can run past midnight, so it can differ from the answered trip's `serviceDate`.
+  final String serviceDate;
+  final TripRoute route;
+
+  /// Null when the feed has none.
+  final String? tripHeadsign;
+
+  /// The path the vehicle drives between the two trips. On `continuesAs`, from where the answered trip's `tripGeometry` ends, at its last stop, to where the next trip's starts, at its first stop; on `continuesFrom`, from where the previous trip's ends to where the answered trip's starts: the same path seen from the other trip. Neither `tripGeometry` includes it, so no `geometryIndex` moves: a rider who gets off at the last stop, or on at the first, never rides it. A plan's leg with `interlineWithPreviousLeg` starts with it. Null when the two lines meet at one place, and when the path is not known.
+  final Geometry? handOffGeometry;
+
+  const TripContinuation({
+    required this.trip,
+    required this.serviceDate,
+    required this.route,
+    required this.tripHeadsign,
+    required this.handOffGeometry,
+  });
+
+  factory TripContinuation.fromJson(Map<String, dynamic> json) =>
+      TripContinuation(
+        trip: Trip.fromJson(json['trip'] as Map<String, dynamic>),
+        serviceDate: json['serviceDate'] as String,
+        route: TripRoute.fromJson(json['route'] as Map<String, dynamic>),
+        tripHeadsign: json['tripHeadsign'] as String?,
+        handOffGeometry: json['handOffGeometry'] == null
+            ? null
+            : Geometry.fromJson(
+                json['handOffGeometry'] as Map<String, dynamic>),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'trip': trip.toJson(),
+        'serviceDate': serviceDate,
+        'route': route.toJson(),
+        'tripHeadsign': tripHeadsign == null ? null : tripHeadsign!,
+        'handOffGeometry':
+            handOffGeometry == null ? null : handOffGeometry!.toJson(),
       };
 }
 
