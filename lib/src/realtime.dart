@@ -127,19 +127,50 @@ class StopTimeUpdate {
   final int? arrivalDelay;
   final int? departureDelay;
   final String? scheduleRelationship;
+
+  /// The stop's arrival and departure at each reliability level. Null on a stop without a level prediction.
+  final StopLevelDelays? levelDelays;
   const StopTimeUpdate(
       {this.stopId,
       this.stopSequence,
       this.arrivalDelay,
       this.departureDelay,
-      this.scheduleRelationship});
+      this.scheduleRelationship,
+      this.levelDelays});
   Map<String, dynamic> toJson() => {
         'stopId': stopId,
         'stopSequence': stopSequence,
         'arrivalDelay': arrivalDelay,
         'departureDelay': departureDelay,
         'scheduleRelationship': scheduleRelationship,
+        'levelDelays': levelDelays?.toJson(),
       };
+}
+
+/// A stop's arrival and departure at each reliability level, as seconds from the schedule. They keep a routing
+/// response's level times current (`levelArrivalEpochMs`, `levelDepartureEpochMs`, a leg's `startLevel` and
+/// `endLevel`). Present on the stops ahead of a run Spider predicts from its vehicle's positions.
+class StopLevelDelays {
+  final StopLevelDelay standard;
+  final StopLevelDelay safe;
+  final StopLevelDelay verySafe;
+  const StopLevelDelays(
+      {required this.standard, required this.safe, required this.verySafe});
+  Map<String, dynamic> toJson() => {
+        'standard': standard.toJson(),
+        'safe': safe.toJson(),
+        'verySafe': verySafe.toJson(),
+      };
+}
+
+/// One reliability level of [StopLevelDelays]: seconds from the schedule, positive when late, as
+/// [StopTimeUpdate.arrivalDelay]. Null on a side without a level prediction.
+class StopLevelDelay {
+  final int? arrivalDelay;
+  final int? departureDelay;
+  const StopLevelDelay({this.arrivalDelay, this.departureDelay});
+  Map<String, dynamic> toJson() =>
+      {'arrivalDelay': arrivalDelay, 'departureDelay': departureDelay};
 }
 
 /// A trip's live schedule deviation. Delay values are in seconds. [tripId], [routeId] and each
@@ -854,7 +885,27 @@ StopTimeUpdate _mapStopTimeUpdate(Map<String, dynamic> s) => StopTimeUpdate(
       arrivalDelay: (s['arrivalDelay'] as num?)?.toInt(),
       departureDelay: (s['departureDelay'] as num?)?.toInt(),
       scheduleRelationship: s['scheduleRelationship'] as String?,
+      levelDelays: _mapStopLevelDelays(s['levelDelays'] as List<dynamic>?),
     );
+
+StopLevelDelays? _mapStopLevelDelays(List<dynamic>? levels) {
+  if (levels == null || levels.isEmpty) return null;
+  StopLevelDelay level(String reliability) {
+    for (final l in levels.cast<Map<String, dynamic>>()) {
+      if (l['reliability'] == reliability) {
+        return StopLevelDelay(
+            arrivalDelay: (l['arrivalDelay'] as num?)?.toInt(),
+            departureDelay: (l['departureDelay'] as num?)?.toInt());
+      }
+    }
+    return const StopLevelDelay();
+  }
+
+  return StopLevelDelays(
+      standard: level('STANDARD'),
+      safe: level('SAFE'),
+      verySafe: level('VERY_SAFE'));
+}
 
 ServiceAlert _mapAlert(Map<String, dynamic> a) => ServiceAlert(
       id: a['id'] as String,
