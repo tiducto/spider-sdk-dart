@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.18.0
+
+Targets Spider API contract `1.18`.
+
+### Added
+
+- **`TripDetails.continuesAs`** and **`TripDetails.continuesFrom`** (`TripContinuation?`) on routing `trip`: the
+  trip the same vehicle runs right after or right before the answered one, on which a rider stays on board (the
+  trip a plan's leg with `interlineWithPreviousLeg` carries on with). A `TripContinuation` carries the trip's
+  `gtfsId` and `serviceDate` (the values to call `trip` with), its route fields (`routeGtfsId`, `routeShortName`,
+  `routeLongName`, `routeColor`, `routeTextColor`, `mode`), its `headsign`, and `handOffGeometry`: the path the
+  vehicle drives between the two trips, part of neither trip's `geometry`, empty when the lines meet at one place
+  or the path is not known. Null for the last (or first) trip of a block, when the trips don't meet, for a
+  frequency-based or canceled trip, and on a date the trip does not run.
+
+### Changed
+
+- Documented that `TripDetails.geometry` never includes the path to or from another trip, and that on a leg with
+  `interlineWithPreviousLeg`, `Leg.geometry` starts where the previous leg ended with the hand-off path first and
+  `Leg.distanceMeters` includes it.
+
 ## 1.17.0
 
 Targets Spider API contract `1.17`.
