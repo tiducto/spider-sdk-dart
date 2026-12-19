@@ -2175,6 +2175,99 @@ void main() {
       expect(delays.freshness.staleSeconds, 2);
     });
 
+    test('stop-time updates map their reliability levels by name', () async {
+      final body = jsonEncode({
+        'serviceDate': '2026-07-15',
+        'tripUpdates': [
+          {
+            'tripId': '1:T1',
+            'stopTimeUpdates': [
+              {
+                'stopId': '1:S1',
+                'arrivalDelay': 60,
+                'departureDelay': 30,
+                'levelDelays': [
+                  {
+                    'reliability': 'STANDARD',
+                    'arrivalDelay': 60,
+                    'departureDelay': 30
+                  },
+                  {
+                    'reliability': 'SAFE',
+                    'arrivalDelay': 150,
+                    'departureDelay': 0
+                  },
+                  {
+                    'reliability': 'VERY_SAFE',
+                    'arrivalDelay': 240,
+                    'departureDelay': -45
+                  },
+                ],
+              },
+              {
+                'stopId': '1:S2',
+                'levelDelays': [
+                  {'reliability': 'VERY_SAFE', 'departureDelay': -20},
+                  {'reliability': 'SOMETHING_NEW', 'arrivalDelay': 999},
+                  {'reliability': 'STANDARD', 'arrivalDelay': 90},
+                ],
+              },
+              {'stopId': '1:S3', 'arrivalDelay': 60},
+              {'stopId': '1:S4', 'levelDelays': []},
+            ],
+          },
+        ],
+        'missing': [],
+      });
+      final (client, _) = makeClient((_) => resp(body));
+      final result = await client.realtime.tripUpdates('2026-07-15', ['1:T1']);
+      final stops = (result as Success<TripUpdates>)
+          .value
+          .tripUpdates
+          .single
+          .stopTimeUpdates;
+
+      final full = stops[0].levelDelays!;
+      expect(full.standard.arrivalDelay, 60);
+      expect(full.standard.departureDelay, 30);
+      expect(full.safe.arrivalDelay, 150);
+      expect(full.safe.departureDelay, 0);
+      expect(full.verySafe.arrivalDelay, 240);
+      expect(full.verySafe.departureDelay, -45);
+
+      final partial = stops[1].levelDelays!;
+      expect(partial.standard.arrivalDelay, 90);
+      expect(partial.standard.departureDelay, isNull);
+      expect(partial.safe.arrivalDelay, isNull);
+      expect(partial.safe.departureDelay, isNull);
+      expect(partial.verySafe.arrivalDelay, isNull);
+      expect(partial.verySafe.departureDelay, -20);
+
+      expect(stops[2].levelDelays, isNull);
+      expect(stops[3].levelDelays, isNull);
+      expect(stops[0].toJson()['levelDelays'], {
+        'standard': {'arrivalDelay': 60, 'departureDelay': 30},
+        'safe': {'arrivalDelay': 150, 'departureDelay': 0},
+        'verySafe': {'arrivalDelay': 240, 'departureDelay': -45},
+      });
+      expect(stops[2].toJson()['levelDelays'], isNull);
+    });
+
+    test('delays maps the stop-time updates\' reliability levels', () async {
+      const body =
+          '{"serviceDate":"2026-07-15","delays":[{"tripId":"1:T1","stopTimeUpdates":[{"stopId":"1:S1","arrivalDelay":60,"levelDelays":[{"reliability":"STANDARD","arrivalDelay":60},{"reliability":"SAFE","arrivalDelay":120},{"reliability":"VERY_SAFE","arrivalDelay":180}]}]}],"missing":[]}';
+      final (client, _) = makeClient((_) => resp(body));
+      final result = await client.realtime.delays('2026-07-15', ['1:T1']);
+      final levels = (result as Success<TripDelays>)
+          .value
+          .delayFor('1:T1')!
+          .stopTimeUpdates
+          .single
+          .levelDelays!;
+      expect(levels.safe.arrivalDelay, 120);
+      expect(levels.verySafe.arrivalDelay, 180);
+    });
+
     test('delays de-duplicates and sorts ids into one URL', () async {
       final urls = <String>[];
       for (final ids in [
